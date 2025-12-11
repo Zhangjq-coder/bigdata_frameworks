@@ -1,0 +1,333 @@
+networks:
+  bigdata:
+
+services:
+  # Zookeeper服务
+  zookeeper:
+    image: confluentinc/cp-zookeeper:latest
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    networks:
+      - bigdata
+
+  # Kafka服务
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports:
+      - "9093:9093"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - bigdata
+
+  # Elasticsearch服务
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.9
+    container_name: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    networks:
+      - bigdata
+
+  # Kibana服务
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.9
+    container_name: kibana
+    depends_on:
+      - elasticsearch
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    networks:
+      - bigdata
+
+  # Logstash服务
+  logstash:
+    image: docker.elastic.co/logstash/logstash:7.17.9
+    container_name: logstash
+    depends_on:
+      - kafka
+      - elasticsearch
+    volumes:
+      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/data:/usr/share/logstash/data
+    ports:
+      - "5044:5044"
+      - "9600:9600"
+    networks:
+      - bigdata
+
+  # Hadoop namenode
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    env_file:
+      - ./hadoop-hive.env
+    environment:
+      - CLUSTER_NAME=test
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - hadoop_namenode:/hadoop/dfs/name
+    networks:
+      - bigdata
+
+  # Hadoop datanode
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    env_file:
+      - ./hadoop-hive.env
+    depends_on:
+      - namenode
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+      - HDFS_CONF_dfs_datanode_address=datanode:9866
+      - HDFS_CONF_dfs_datanode_ipc_address=datanode:9867
+      - HDFS_CONF_dfs_datanode_http_address=datanode:9864
+    ports:
+      - "9864:9864"
+      - "9866:9866"
+      - "9867:9867"
+    volumes:
+      - hadoop_datanode:/hadoop/dfs/data
+    networks:
+      - bigdata
+
+  # YARN ResourceManager
+  resourcemanager:
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: resourcemanager
+    env_file:
+      - ./hadoop-hive.env
+    depends_on:
+      - namenode
+      - datanode
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870 datanode:9864
+    ports:
+      - "8088:8088"
+    networks:
+      - bigdata
+
+  # YARN NodeManager
+  nodemanager:
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: nodemanager
+    env_file:
+      - ./hadoop-hive.env
+    depends_on:
+      - namenode
+      - datanode
+      - resourcemanager
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870 datanode:9864 resourcemanager:8088
+    ports:
+      - "8042:8042"
+    networks:
+      - bigdata
+
+  # Hive server
+  hive-server:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-server
+    env_file:
+      - ./hadoop-hive.env
+    environment:
+      - SERVICE_PRECONDITION=hive-metastore:9083
+      - HADOOP_MAPRED_HOME=/opt/hadoop-2.7.4
+      - HADOOP_HOME=/opt/hadoop-2.7.4
+      - HADOOP_CONF_DIR=/opt/hadoop-2.7.4/etc/hadoop
+    depends_on:
+      - hive-metastore
+    ports:
+      - "10000:10000"
+    volumes:
+      - ./hbase-conf/hbase-site.xml:/opt/hive/conf/hbase-site.xml:ro
+      - ./hive-scripts:/scripts
+    networks:
+      - bigdata
+
+  # Hive metastore
+  hive-metastore:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-metastore
+    env_file:
+      - ./hadoop-hive.env
+    command: /opt/hive/bin/hive --service metastore
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870 datanode:9864 hive-metastore-postgresql:5432
+    depends_on:
+      - namenode
+      - datanode
+      - hive-metastore-postgresql
+    ports:
+      - "9083:9083"
+    volumes:
+      - ./hbase-conf/hbase-site.xml:/opt/hive/conf/hbase-site.xml:ro
+    networks:
+      - bigdata
+
+  # Hive metastore postgresql
+  hive-metastore-postgresql:
+    image: bde2020/hive-metastore-postgresql:2.3.0
+    container_name: hive-metastore-postgresql
+    networks:
+      - bigdata
+
+  # HBase master
+  hbase-master:
+    image: harisekhon/hbase:latest
+    container_name: hbase-master
+    depends_on:
+      - zookeeper
+      - namenode
+      - datanode
+    environment:
+      - HBASE_CONF_hbase_rootdir=hdfs://namenode:9000/hbase
+      - HBASE_CONF_hbase_cluster_distributed=true
+      - HBASE_CONF_hbase_zookeeper_quorum=zookeeper
+      - HBASE_CONF_hbase_zookeeper_property_clientPort=2181
+      - HBASE_CONF_hbase_master_info_port=16010
+      - HBASE_CONF_hbase_unsafe_stream_capability_enforce=false
+    command: master
+    ports:
+      - "16000:16000"
+      - "16010:16010"
+      - "9095:9095"
+    volumes:
+      - ./hbase-conf/hbase-site.xml:/hbase/conf/hbase-site.xml:ro
+    networks:
+      - bigdata
+
+  # HBase region server
+  hbase-region-server:
+    image: harisekhon/hbase:latest
+    container_name: hbase-region-server
+    depends_on:
+      - hbase-master
+    command: regionserver
+    environment:
+      - HBASE_CONF_hbase_rootdir=hdfs://namenode:9000/hbase
+      - HBASE_CONF_hbase_cluster_distributed=true
+      - HBASE_CONF_hbase_zookeeper_quorum=zookeeper
+      - HBASE_CONF_hbase_zookeeper_property_clientPort=2181
+      - HBASE_CONF_hbase_regionserver_info_port=16030
+      - HBASE_CONF_hbase_unsafe_stream_capability_enforce=false
+    ports:
+      - "16020:16020"
+      - "16030:16030"
+    volumes:
+      - ./hbase-conf/hbase-site.xml:/hbase/conf/hbase-site.xml:ro
+    networks:
+      - bigdata
+
+  # HBase standalone with Thrift
+  hbase:
+    image: harisekhon/hbase
+    container_name: hbase
+    depends_on:
+      - hbase-master
+      - hbase-region-server
+    ports:
+      - "8080:8080"   # HBase Web UI
+      - "9090:9090"   # Thrift for HappyBase
+    environment:
+      - HBASE_CONF_hbase_rootdir=hdfs://namenode:9000/hbase
+      - HBASE_CONF_hbase_cluster_distributed=true
+      - HBASE_CONF_hbase_zookeeper_quorum=zookeeper
+      - HBASE_CONF_hbase_zookeeper_property_clientPort=2181
+      - HBASE_CONF_hbase_unsafe_stream_capability_enforce=false
+    command: thrift
+    volumes:
+      - ./hbase-conf/hbase-site.xml:/hbase/conf/hbase-site.xml:ro
+    networks:
+      - bigdata
+
+  # Hive connection test service
+  hive-test:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-test
+    depends_on:
+      - hive-server
+    volumes:
+      - ./hive-scripts:/scripts
+    command: ["/scripts/test-hive-connection.sh"]
+    networks:
+      - bigdata
+
+  # Prometheus监控服务
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    networks:
+      - bigdata
+
+  # Grafana可视化服务
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    networks:
+      - bigdata
+
+# 定义数据卷
+volumes:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  es_data:
+  hadoop_namenode:
+  hadoop_datanode:
+  hive_metastore_postgresql_data:
+  prometheus_data:
+  grafana_data:

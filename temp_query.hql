@@ -1,0 +1,1 @@
+SELECT order_date, category, SUM(gmv) AS total_sales FROM ecommerce.orders_hdfs WHERE order_date = '2025-12-08' GROUP BY order_date, category ORDER BY order_date, total_sales DESC;

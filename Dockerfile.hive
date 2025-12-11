@@ -1,0 +1,8 @@
+FROM bde2020/hive:2.3.2-postgresql-metastore
+
+# Copy configuration files
+COPY ./hive-config/hive-site.xml /opt/hive/conf/hive-site.xml
+COPY ./hadoop-hive.env /opt/hive/conf/hive-env.sh
+
+# Set permissions
+RUN chmod +r /opt/hive/conf/hive-site.xml

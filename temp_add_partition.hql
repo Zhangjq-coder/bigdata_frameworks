@@ -1,0 +1,1 @@
+ALTER TABLE ecommerce.orders_hdfs ADD IF NOT EXISTS PARTITION (order_date='2025-12-08') LOCATION 'hdfs://namenode:9000/user/root/orders/order_date=2025-12-08';

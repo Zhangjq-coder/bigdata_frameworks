@@ -1,0 +1,22 @@
+# Logstash 配置文件
+
+# 节点名称
+node.name: logstash
+
+# 数据目录
+path.data: /usr/share/logstash/data
+
+# 管道配置目录
+path.config: /usr/share/logstash/pipeline
+
+# 日志级别
+log.level: info
+
+# 日志位置
+path.logs: /usr/share/logstash/logs
+
+
+
+# 管理API
+http.host: 0.0.0.0
+http.port: 9600

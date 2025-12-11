@@ -1,0 +1,37 @@
+# Prometheus 配置文件
+
+global:
+  scrape_interval:     15s # 默认抓取间隔
+  evaluation_interval: 15s # 默认评估间隔
+
+# 告警管理配置
+alerting:
+  alertmanagers:
+  - static_configs:
+    - targets: []
+
+# 告警规则配置
+rule_files:
+  # - "first_rules.yml"
+  # - "second_rules.yml"
+
+# 抓取配置
+scrape_configs:
+  # 监控 Prometheus 自身
+  - job_name: 'prometheus'
+    static_configs:
+    - targets: ['localhost:9090']
+
+  
+
+  # 监控 HBase Master (HBase Master 自身提供监控端点)
+  - job_name: 'hbase-master'
+    static_configs:
+    - targets: ['hbase-master:16010']
+    metrics_path: /metrics
+
+  # 监控 HBase Region Server (HBase Region Server 自身提供监控端点)
+  - job_name: 'hbase-region-server'
+    static_configs:
+    - targets: ['hbase-region-server:16030']
+    metrics_path: /metrics

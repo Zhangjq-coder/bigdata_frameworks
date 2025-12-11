@@ -1,0 +1,1 @@
+SELECT COUNT(*) FROM ecommerce.orders_hdfs;
